@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:test_dart_ipfs/src/app.dart';
-import 'package:test_dart_ipfs/src/ipfs/ipfs_transfer_service.dart';
-import 'package:test_dart_ipfs/src/ipfs/remote_upload_client.dart';
+import 'package:ipfs_photo_relay/src/app.dart';
+import 'package:ipfs_photo_relay/src/ipfs/ipfs_transfer_service.dart';
+import 'package:ipfs_photo_relay/src/ipfs/remote_upload_client.dart';
 
 class _CapturingTransferService extends IpfsTransferService {
   RemoteUploadConfig? uploadConfig;
@@ -52,6 +52,20 @@ void main() {
     expect(find.text('Fetch the image through a gateway'), findsOneWidget);
     expect(find.text('Select File'), findsOneWidget);
     expect(find.text('Download From CID'), findsOneWidget);
+  });
+
+  testWidgets('opens the import and export screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const IpfsPhotoRelayApp(startNodeOnLoad: false));
+    await tester.tap(find.byTooltip('Import / Export'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Provider configuration (sensitive)'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Encryption password (optional)'), findsOneWidget);
+    expect(find.text('Import'), findsOneWidget);
+    expect(find.text('Export'), findsOneWidget);
   });
 
   testWidgets('toggles and restores the selected theme', (

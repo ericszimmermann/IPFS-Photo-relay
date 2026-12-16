@@ -2,8 +2,8 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/test_dart_ipfs.iml" filepath="$PROJECT_DIR$/test_dart_ipfs.iml" />
-      <module fileurl="file://$PROJECT_DIR$/android/test_dart_ipfs_android.iml" filepath="$PROJECT_DIR$/android/test_dart_ipfs_android.iml" />
+      <module fileurl="file://$PROJECT_DIR$/ipfs_photo_relay.iml" filepath="$PROJECT_DIR$/ipfs_photo_relay.iml" />
+      <module fileurl="file://$PROJECT_DIR$/android/ipfs_photo_relay_android.iml" filepath="$PROJECT_DIR$/android/ipfs_photo_relay_android.iml" />
     </modules>
   </component>
 </project>

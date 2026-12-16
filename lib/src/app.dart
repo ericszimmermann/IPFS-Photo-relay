@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'import_export.dart';
 import 'ipfs/ipfs_transfer_service.dart';
 import 'ipfs/remote_upload_client.dart';
 import 'history.dart';
+import 'transfer_archive.dart';
 
 // Represents a provider entry (builtin or user-defined).
 class _ProviderEntry {
@@ -187,6 +189,8 @@ class _IpfsPhotoRelayPageState extends State<IpfsPhotoRelayPage> {
   late final Future<SharedPreferences> _prefsFuture =
       SharedPreferences.getInstance();
   late final HistoryStore _history = HistoryStore(prefsFuture: _prefsFuture);
+  late final Future<void> _settingsRestoreFuture;
+  late final Future<void> _historyRestoreFuture;
   final TextEditingController _cidController = TextEditingController();
   final TextEditingController _endpointController = TextEditingController();
   final TextEditingController _gatewayController = TextEditingController();
@@ -226,8 +230,8 @@ class _IpfsPhotoRelayPageState extends State<IpfsPhotoRelayPage> {
     _buildProviderList();
     _loadTargetFields(_uploadTarget);
     _selectedDownloadGateway = _gatewayController.text;
-    unawaited(_restoreSettings());
-    unawaited(_history.restore());
+    _settingsRestoreFuture = _restoreSettings();
+    _historyRestoreFuture = _history.restore();
   }
 
   @override
@@ -343,6 +347,202 @@ class _IpfsPhotoRelayPageState extends State<IpfsPhotoRelayPage> {
     if (result.selectedEntry != null) {
       _loadHistoryEntry(result.selectedEntry!);
     }
+  }
+
+  Future<void> _openImportExport() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) =>
+            ImportExportPage(onExport: _exportBackup, onImport: _importBackup),
+      ),
+    );
+  }
+
+  Future<Uint8List> _exportBackup({
+    required String encryptionPassword,
+    required bool includeProviderConfiguration,
+    required bool includeHistory,
+  }) async {
+    await _settingsRestoreFuture;
+    await _persistSettings();
+    await _historyRestoreFuture;
+    final prefs = await _prefsFuture;
+    final data = <String, dynamic>{};
+    if (includeProviderConfiguration) {
+      final configuration = <String, String>{};
+      for (final key in prefs.getKeys().where(_isProviderConfigurationKey)) {
+        final value = prefs.get(key);
+        if (value is String) {
+          configuration[key] = value;
+        }
+      }
+      data['providerConfiguration'] = configuration;
+    }
+    if (includeHistory) {
+      data['history'] = _history.entries
+          .map((entry) => entry.toJson())
+          .toList();
+    }
+    return TransferArchive.encode(
+      data: data,
+      encryptionPassword: encryptionPassword,
+    );
+  }
+
+  Future<void> _importBackup({
+    required Uint8List archiveBytes,
+    required String encryptionPassword,
+    required bool includeProviderConfiguration,
+    required bool includeHistory,
+  }) async {
+    await _settingsRestoreFuture;
+    await _historyRestoreFuture;
+    final data = await TransferArchive.decode(
+      bytes: archiveBytes,
+      encryptionPassword: encryptionPassword,
+    );
+    Map<String, String>? configuration;
+    List<UploadHistoryEntry>? historyEntries;
+
+    if (includeProviderConfiguration &&
+        data.containsKey('providerConfiguration')) {
+      configuration = _validateProviderConfiguration(
+        data['providerConfiguration'],
+      );
+    }
+    if (includeHistory && data.containsKey('history')) {
+      final rawHistory = data['history'];
+      if (rawHistory is! List<dynamic>) {
+        throw const FormatException('The backup history section is invalid.');
+      }
+      historyEntries = rawHistory.map((rawEntry) {
+        if (rawEntry is! Map<String, dynamic>) {
+          throw const FormatException(
+            'The backup contains an invalid history entry.',
+          );
+        }
+        final entry = UploadHistoryEntry.fromJson(rawEntry);
+        if (entry == null) {
+          throw const FormatException(
+            'The backup contains an invalid history date.',
+          );
+        }
+        return entry;
+      }).toList();
+    }
+
+    if (configuration != null) {
+      final prefs = await _prefsFuture;
+      final existingKeys = prefs
+          .getKeys()
+          .where(_isProviderConfigurationKey)
+          .toList();
+      for (final key in existingKeys) {
+        if (!await prefs.remove(key)) {
+          throw StateError('Could not replace the existing provider settings.');
+        }
+      }
+      for (final entry in configuration.entries) {
+        if (!await prefs.setString(entry.key, entry.value)) {
+          throw StateError('Could not save imported provider settings.');
+        }
+      }
+
+      _settingsRestored = false;
+      _providerList = <_ProviderEntry>[];
+      _selectedProviderIndex = -1;
+      _uploadTarget = RemoteUploadTarget.pinata;
+      _endpointOverrides.clear();
+      _gatewayOverrides.clear();
+      _authTokenOverrides.clear();
+      await _restoreSettings();
+    }
+    if (historyEntries != null) {
+      await _history.replaceEntries(historyEntries);
+    }
+  }
+
+  Map<String, String> _validateProviderConfiguration(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException(
+        'The backup provider configuration is invalid.',
+      );
+    }
+    final configuration = <String, String>{};
+    for (final entry in raw.entries) {
+      if (!_isProviderConfigurationKey(entry.key) || entry.value is! String) {
+        throw const FormatException(
+          'The backup contains an invalid provider setting.',
+        );
+      }
+      configuration[entry.key] = entry.value as String;
+    }
+
+    final providersJson = configuration[_prefsCustomProvidersKey];
+    if (providersJson != null) {
+      final decodedProviders = jsonDecode(providersJson);
+      if (decodedProviders is! List<dynamic>) {
+        throw const FormatException(
+          'The backup custom provider list is invalid.',
+        );
+      }
+      for (final provider in decodedProviders) {
+        if (provider is! Map<String, dynamic>) {
+          throw const FormatException(
+            'The backup contains an invalid provider.',
+          );
+        }
+        _ProviderEntry.fromJson(provider);
+      }
+    }
+
+    final uploadTarget = configuration[_prefsUploadTargetKey];
+    if (uploadTarget != null) {
+      if (uploadTarget.startsWith('custom:')) {
+        final name = uploadTarget.substring('custom:'.length);
+        if (providersJson == null) {
+          throw const FormatException(
+            'The backup selected provider is missing.',
+          );
+        }
+        final providers = jsonDecode(providersJson) as List<dynamic>;
+        final hasProvider = providers.whereType<Map<String, dynamic>>().any(
+          (provider) => provider['name'] == name,
+        );
+        if (!hasProvider) {
+          throw const FormatException(
+            'The backup selected provider is missing.',
+          );
+        }
+      } else if (_targetFromName(
+            uploadTarget.startsWith('builtin:')
+                ? uploadTarget.substring('builtin:'.length)
+                : uploadTarget,
+          ) ==
+          null) {
+        throw const FormatException(
+          'The backup upload target is not supported.',
+        );
+      }
+    }
+    return configuration;
+  }
+
+  bool _isProviderConfigurationKey(String key) {
+    if (key == _prefsCustomProvidersKey || key == _prefsUploadTargetKey) {
+      return true;
+    }
+    for (final prefix in [
+      _prefsEndpointPrefix,
+      _prefsGatewayPrefix,
+      _prefsAuthTokenPrefix,
+    ]) {
+      if (key.startsWith(prefix) &&
+          _targetFromName(key.substring(prefix.length)) != null) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void _loadHistoryEntry(UploadHistoryEntry entry) {
@@ -754,6 +954,9 @@ class _IpfsPhotoRelayPageState extends State<IpfsPhotoRelayPage> {
   Future<void> _restorePersistedSettings() async {
     final prefs = await _prefsFuture;
 
+    _endpointOverrides.clear();
+    _gatewayOverrides.clear();
+    _authTokenOverrides.clear();
     for (final target in RemoteUploadTarget.values) {
       final endpoint = prefs.getString('$_prefsEndpointPrefix${target.name}');
       final gateway = prefs.getString('$_prefsGatewayPrefix${target.name}');
@@ -1105,6 +1308,11 @@ class _IpfsPhotoRelayPageState extends State<IpfsPhotoRelayPage> {
       appBar: AppBar(
         title: const Text('IPFS Photo Relay'),
         actions: [
+          IconButton(
+            tooltip: 'Import / Export',
+            onPressed: _openImportExport,
+            icon: const Icon(Icons.import_export_rounded),
+          ),
           IconButton(
             tooltip: isDarkTheme
                 ? 'Switch to light theme'

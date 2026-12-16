@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ipfs/ipfs_transfer_service.dart';
@@ -156,6 +156,20 @@ class HistoryStore {
     final cids = removed.map((entry) => entry.cid).toSet();
     entries.removeWhere((entry) => cids.contains(entry.cid));
     await persist();
+  }
+
+  Future<void> replaceEntries(List<UploadHistoryEntry> importedEntries) async {
+    final prefs = await _prefsFuture;
+    final saved = await prefs.setString(
+      _prefsKey,
+      jsonEncode(importedEntries.map((entry) => entry.toJson()).toList()),
+    );
+    if (!saved) {
+      throw StateError('Could not save imported history.');
+    }
+    entries
+      ..clear()
+      ..addAll(importedEntries);
   }
 
   Future<void> persist() async {

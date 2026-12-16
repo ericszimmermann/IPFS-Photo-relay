@@ -1,4 +1,4 @@
-package com.example.test_dart_ipfs
+package com.example.ipfs_photo_relay
 
 import io.flutter.embedding.android.FlutterActivity
 

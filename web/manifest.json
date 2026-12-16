@@ -1,6 +1,6 @@
 {
-    "name": "test_dart_ipfs",
-    "short_name": "test_dart_ipfs",
+    "name": "ipfs-photo-relay",
+    "short_name": "ipfs-photo-relay",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

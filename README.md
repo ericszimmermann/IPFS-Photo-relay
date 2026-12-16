@@ -17,6 +17,7 @@ This branch is the better fit if your real delivery path is still remote anyway 
 - The backend returns a CID, which can be shared through a short-message channel.
 - Phone B pastes the CID, uses a configured gateway to fetch the file, and shares the downloaded file into Photos or Files.
 - The transfer logic still lives in a reusable service layer so it can be imported into another Flutter app later.
+- Provider settings and upload history can be exported and restored from a backup. Backups can be encrypted with a password; provider settings (including API tokens) are opt-in.
 
 ## Project Shape
 
